@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{name}}</title>
+  <style>
+    :root { color-scheme: light dark; font: 13px -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { margin: 0; padding: 20px; }
+    h1 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+    input, textarea, button { font: inherit; }
+    .guard { color: GrayText; }
+  </style>
+  <script>
+    // Guard: without Plopp (the file opened in a browser) say where the app runs.
+    if (!window.plopp) {
+      document.addEventListener("DOMContentLoaded", () => {
+        document.body.innerHTML = '<p class="guard">This app runs in <a href="https://plopp.app">Plopp</a>.</p>';
+      });
+    }
+  </script>
+</head>
+<body>
+  <h1>{{name}}</h1>
+</body>
+</html>

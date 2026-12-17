@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{name}}</title>
+  <style>
+    :root { color-scheme: light dark; font: 13px -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { margin: 0; padding: 20px; }
+    h1 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+    input, textarea, button { font: inherit; }
+    .guard { color: GrayText; }
+  </style>
+  <style>
+    textarea { box-sizing: border-box; width: 100%; height: calc(100vh - 90px); padding: 8px; border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); border-radius: 6px; background: Canvas; color: CanvasText; }
+  </style>
+  <script>
+    // Guard: without Plopp (the file opened in a browser) say where the app runs.
+    if (!window.plopp) {
+      document.addEventListener("DOMContentLoaded", () => {
+        document.body.innerHTML = '<p class="guard">This app runs in <a href="https://plopp.app">Plopp</a>.</p>';
+      });
+    }
+  </script>
+</head>
+<body>
+  <h1>{{name}}</h1>
+  <textarea id="note" placeholder="Write here"></textarea>
+  <script>
+    const KEY = "note";
+    const note = document.getElementById("note");
+    const load = () => { note.value = localStorage.getItem(KEY) || ""; };
+    note.oninput = () => localStorage.setItem(KEY, note.value);
+    if (window.plopp) plopp.on("change", (e) => { if (e.keys.includes(KEY)) load(); });
+    load();
+  </script>
+</body>
+</html>

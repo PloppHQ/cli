@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{name}}</title>
+  <style>
+    :root { color-scheme: light dark; font: 13px -apple-system, BlinkMacSystemFont, sans-serif; }
+    body { margin: 0; padding: 20px; }
+    h1 { font-size: 20px; font-weight: 600; margin: 0 0 12px; }
+    input, textarea, button { font: inherit; }
+    .guard { color: GrayText; }
+  </style>
+  <style>
+    ul { list-style: none; padding: 0; }
+    li { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }
+    li.done span { text-decoration: line-through; color: GrayText; }
+  </style>
+  <script>
+    // Guard: without Plopp (the file opened in a browser) say where the app runs.
+    if (!window.plopp) {
+      document.addEventListener("DOMContentLoaded", () => {
+        document.body.innerHTML = '<p class="guard">This app runs in <a href="https://plopp.app">Plopp</a>.</p>';
+      });
+    }
+  </script>
+</head>
+<body>
+  <h1>{{name}}</h1>
+  <form id="add"><input id="text" placeholder="New task" autofocus> <button>Add</button></form>
+  <ul id="list"></ul>
+  <script>
+    const KEY = "tasks";
+    const load = () => JSON.parse(localStorage.getItem(KEY) || "[]");
+    const save = (tasks) => localStorage.setItem(KEY, JSON.stringify(tasks));
+    const list = document.getElementById("list");
+    function render() {
+      list.replaceChildren(...load().map((t, i) => {
+        const li = document.createElement("li");
+        li.className = t.done ? "done" : "";
+        const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: t.done });
+        box.onchange = () => { const all = load(); all[i].done = box.checked; save(all); render(); };
+        const text = Object.assign(document.createElement("span"), { textContent: t.text });
+        li.append(box, text);
+        return li;
+      }));
+    }
+    document.getElementById("add").onsubmit = (e) => {
+      e.preventDefault();
+      const input = document.getElementById("text");
+      if (!input.value.trim()) return;
+      save([...load(), { text: input.value.trim(), done: false }]);
+      input.value = "";
+      render();
+    };
+    if (window.plopp) plopp.on("change", render); // another tab or the CLI changed the data
+    render();
+  </script>
+</body>
+</html>

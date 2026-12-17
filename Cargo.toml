@@ -1,0 +1,25 @@
+[workspace]
+members = ["kit"]
+
+# One version for the CLI and the kit: the version of the app they are released with.
+[workspace.package]
+version = "0.9.0"
+
+[package]
+name = "plopp"
+version.workspace = true
+edition = "2021"
+license-file = "LICENSE"
+publish = false
+
+[[bin]]
+name = "plopp"
+path = "src/main.rs"
+
+[dependencies]
+plopp-kit = { path = "kit" }
+clap = { version = "4.6", features = ["derive"] }
+serde_json = "1"
+percent-encoding = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }

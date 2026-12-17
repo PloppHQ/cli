@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://plopp.app/schema/manifest.v1.json",
+  "title": "Plopp app manifest (plopp.json)",
+  "description": "The optional manifest in the top folder of a .plppx bundle. Every key is optional; always write id. Plopp ignores keys it does not know (plopp validate warns about them).",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "https://plopp.app/schema/manifest.v1.json. Not read by Plopp.",
+      "type": "string"
+    },
+    "id": {
+      "description": "Lowercase reverse-domain id, e.g. com.example.todo: 2 or more parts split by '.', each part a-z, 0-9 and '-', not starting or ending with '-'; at most 128 characters. The app's data is kept under this id. Without it: local.<bundle folder name>.",
+      "type": ["string", "null"],
+      "maxLength": 128,
+      "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+    },
+    "name": {
+      "description": "Shown in the library and on the tab. Without it: the <title> of index.html, else the folder name.",
+      "type": ["string", "null"]
+    },
+    "description": {
+      "description": "Shown on the card and in Get Info. Without it: <meta name=\"description\"> of index.html.",
+      "type": ["string", "null"]
+    },
+    "version": {
+      "description": "Any text, e.g. 1.0.0. Compared when an app with the same id is added again.",
+      "type": ["string", "null"]
+    },
+    "icon": {
+      "description": "A path in the bundle, e.g. icon.png. Without it: icon.png if it exists, else <link rel=\"icon\"> of index.html.",
+      "type": ["string", "null"]
+    },
+    "folders": {
+      "description": "Folders the app may ask for with plopp.files.pick(id). The user grants each one.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "reason"],
+        "properties": {
+          "id": { "description": "A plain name such as exports (no '/').", "type": "string" },
+          "reason": { "description": "Shown to the user: '<App> wants a folder to: <reason>'. Cut at 120 characters.", "type": "string" }
+        }
+      }
+    },
+    "actions": {
+      "description": "Not yet used by Plopp (v1.1). Functions the app offers without a window.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "description": "Ends with '…' when an argument is asked.", "type": "string" },
+          "argument": {
+            "type": ["object", "null"],
+            "required": ["label"],
+            "properties": { "label": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "widgets": {
+      "description": "Not yet used by Plopp (v1.2). Small pages for the Home dashboard.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "size", "page"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "size": { "enum": ["small", "medium"] },
+          "page": { "description": "A page in the bundle, e.g. widgets/open.html.", "type": "string" }
+        }
+      }
+    }
+  }
+}

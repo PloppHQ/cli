@@ -1,0 +1,5 @@
+# The compiler for the checks and the release build (the Plopp app uses the same one).
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]

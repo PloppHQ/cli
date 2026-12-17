@@ -1,0 +1,38 @@
+PLOPP LICENSE
+
+Copyright 2026 Andreas Zeitler, Planetfall Software. All rights reserved.
+
+This license is for the Plopp app for macOS ("Plopp") from https://plopp.app. "We" means
+Andreas Zeitler, Planetfall Software (https://plopp.app/impressum/).
+The plopp command line tool (also the copy inside the app), the crate plopp-kit, the agent skill and the app
+format with its schema are parts of Plopp. This license is for them too, also where their source code is public.
+Other parts of Plopp by third parties have the licenses that follow this one. Those licenses come first for
+those parts.
+
+1. What you may do. You may install and use Plopp free of charge, on any number of your Macs, for private and
+   for commercial work. You may give unchanged copies of Plopp to others, free of charge and with this license.
+
+2. What you may not do. You may not change Plopp or give changed copies to others. You may not sell or rent
+   Plopp, remove its notices, or take it apart to get its source code (reverse engineering), except where the
+   law or the license of a part of Plopp gives you that right.
+
+3. Your apps and your data are yours. This license gives us no right to the apps that you use in Plopp, or to
+   their data. You are responsible for the apps that you add and for backups of your data.
+
+4. Updates and the internet. Plopp asks plopp.app and GitHub for updates and installs them. You can switch
+   this off in Settings. The privacy policy is at https://plopp.app/privacy/.
+
+5. No warranty. Plopp is free and is provided "as is". We give no warranty that it has no faults, that it is
+   fit for your purpose, or that it stays available. Legal rights that cannot be excluded stay.
+
+6. Liability. We are liable without limit for intent and gross negligence, for injury to life, body or health,
+   and where the law requires it (for example the German Product Liability Act). For slight negligence we are
+   liable only if we break a duty that is essential for the contract, and only for the foreseeable damage that
+   is typical for it. All other liability is excluded.
+
+7. End. This license ends when you break it. Then delete your copies of Plopp. You can end it at any time when
+   you delete Plopp.
+
+8. Law. German law applies, without the UN Convention on Contracts for the International Sale of Goods. If you
+   are a consumer, the mandatory consumer protection of the country where you live stays. If a part of this
+   license is not valid, the other parts stay valid.

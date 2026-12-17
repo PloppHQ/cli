@@ -1,0 +1,32 @@
+[package]
+name = "plopp-kit"
+description = "The part of Plopp that the app and the tool share: the app bundle and its manifest, the import rules, plopp.files, the storage, the per-app server and the SDK."
+version.workspace = true
+edition = "2021"
+license-file = "../LICENSE"
+repository = "https://github.com/PloppHQ/cli"
+publish = false
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+tokio = { version = "1", features = ["full"] }
+libc = "0.2"
+axum = "0.8"
+# Own accept loop (src/serve.rs): header read deadline, connection limits, connections cut on stop.
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "server-graceful", "http1"] }
+tower-service = "0.3"
+futures-util = "0.3"
+percent-encoding = "2"
+getrandom = "0.4"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+# Checks schema/manifest.v1.json against read_bundle (tests/manifest_schema.rs). No HTTP or file resolving.
+jsonschema = { version = "0.63", default-features = false }
