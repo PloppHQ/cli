@@ -126,9 +126,8 @@ if [ -n "$notary" ] && [ "$identity" != "-" ]; then
   # No "git push" of the tag here: the local tag can name a commit of another history, and a push would publish
   # all of it. --verify-tag makes gh stop unless the tag is already on GitHub.
   echo "release: to publish:"
-  # A 0.x version is a public preview. It is still the latest release (install.sh reads releases/latest), never a prerelease.
+  # Always the latest release, never a prerelease: install.sh reads releases/latest.
   title="plopp $version"
-  [[ "$version" != 0.* ]] || title="$title (preview)"
   echo "  /opt/homebrew/bin/gh release create v$version --repo PloppHQ/cli --verify-tag --latest --title '$title' --notes '$title' $out/$name $out/SHA256SUMS"
   echo "  then copy $out/plopp.rb to Formula/plopp.rb in PloppHQ/homebrew-tap, commit and push"
 else
