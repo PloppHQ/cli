@@ -665,6 +665,7 @@ mod tests {
             actions: vec![],
             widgets: vec![],
             folders: vec![FolderDecl { id: "exports".into(), reason: "CSV".into() }],
+            website: None,
         };
         AppConfig {
             meta,

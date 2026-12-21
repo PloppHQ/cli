@@ -2,19 +2,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 
 const SRC = readFileSync(new URL('./shim.js', import.meta.url), 'utf8');
 const CLIENT = '07'.repeat(16); // what the fake getRandomValues produces
 
 // Runs the shim against a fake window. fetch calls stay pending until the test resolves or rejects them.
-function boot({ snapshot = { seed: 'from-snapshot' }, rev = 3, above = null, dom = null } = {}) {
+function boot({ snapshot = { seed: 'from-snapshot' }, rev = 3, above = null, dom = null, id = 'com.x.todo', session = null } = {}) {
   const calls = [];
   const handlers = {};
   const posted = [];
   const timers = [];
   const parent = above || { postMessage: (msg, origin) => posted.push({ msg, origin }) };
   const win = {
-    __PLOPP__: { token: 'tok', app: { id: 'com.x.todo', name: 'Todo', version: '1.0', host: 'This Mac', mode: 'app' }, rev, snapshot },
+    __PLOPP__: { token: 'tok', app: { id, name: 'Todo', version: '1.0', host: 'This Mac', mode: 'app' }, rev, snapshot },
     parent,
     crypto: { getRandomValues: (a) => a.fill(7) },
     location: { href: 'http://127.0.0.1:4000/sub/page.html', origin: 'http://127.0.0.1:4000' },
@@ -41,6 +42,7 @@ function boot({ snapshot = { seed: 'from-snapshot' }, rev = 3, above = null, dom
         calls.push({ url, init, body: json ? JSON.parse(init.body) : init.body, resolve, reject });
       }),
   };
+  if (session) win.sessionStorage = session;
   Object.assign(win, dom);
   new Function('window', SRC)(win);
   return { win, calls, posted, timers, fire: (type, ev = {}) => handlers[type](ev) };
@@ -281,6 +283,96 @@ test('a snapshot confirms our writes it contains, so a newer write by another fr
   assert.equal(calls.length, 1);
 });
 
+// The request and the event stream are two connections: the answer to a write can come before an older event.
+test('a snapshot from before our write does not take back the confirmed value', async () => {
+  const { win, calls } = boot();
+  win.localStorage.setItem('k', 'mine');
+  await tick();
+  calls[0].resolve(res());
+  await tick();
+  win.es.emit('snapshot', { rev: 4, seq: 0, data: { seed: 'from-snapshot' } });
+  assert.equal(win.localStorage.getItem('k'), 'mine');
+  win.es.emit('change', { rev: 5, client: CLIENT, seq: 1, source: 'tab', ops: [{ key: 'k', value: 'mine' }] });
+  win.es.emit('change', { rev: 6, client: 'other', seq: 1, source: 'tab', ops: [{ key: 'k', value: 'theirs' }] });
+  assert.equal(win.localStorage.getItem('k'), 'theirs', 'a later write by another client wins');
+});
+
+test("another client's older write does not take back our confirmed value", async () => {
+  const { win, calls } = boot();
+  win.localStorage.setItem('k', 'mine');
+  await tick();
+  calls[0].resolve(res());
+  await tick();
+  win.es.emit('change', { rev: 4, client: 'other', seq: 1, source: 'tab', ops: [{ key: 'k', value: 'older' }] });
+  assert.equal(win.localStorage.getItem('k'), 'mine');
+});
+
+test('changes to the key of a refused write arrive again', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { win, calls } = boot();
+  win.localStorage.setItem('k', 'mine');
+  await tick();
+  calls[0].resolve(res(413, 'too large'));
+  await tick();
+  win.es.emit('change', { rev: 4, client: 'other', seq: 1, source: 'tab', ops: [{ key: 'k', value: 'theirs' }] });
+  assert.equal(win.localStorage.getItem('k'), 'theirs');
+});
+
+// A browser can send the last write of a page after it asked for the next page (WebKit on iOS: 0.4 s later).
+const session = () => {
+  const m = new Map();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), size: () => m.size };
+};
+
+test('the next page starts with the writes that the last page could not confirm', async () => {
+  const s = session();
+  const first = boot({ session: s });
+  first.win.localStorage.setItem('a', '1');
+  first.win.localStorage.removeItem('seed');
+  first.fire('pagehide');
+  const next = boot({ session: s });
+  assert.equal(s.size(), 0, 'used once');
+  assert.equal(next.win.localStorage.getItem('a'), '1');
+  assert.equal(next.win.localStorage.getItem('seed'), null);
+  next.win.localStorage.setItem('a', '2');
+  await tick();
+  // The same client and numbers: the host applies a write that arrives twice, or late, only once and in order.
+  assert.deepEqual(next.calls[0].body, {
+    client: CLIENT,
+    source: 'tab',
+    ops: [{ seq: 1, key: 'a', value: '1' }, { seq: 2, key: 'seed', value: null }, { seq: 3, key: 'a', value: '2' }],
+  });
+  // Its data can be older than those writes, so it asks for a snapshot; that one decides.
+  assert.match(next.win.es.url, /since=9007199254740991&/);
+  next.win.es.emit('snapshot', { rev: 8, seq: 3, data: { a: 'theirs' } });
+  assert.equal(next.win.localStorage.getItem('a'), 'theirs');
+});
+
+test('writes are handed on only to the same app, soon after, and never from a page the browser keeps', (t) => {
+  const s = session();
+  const leave = (ev) => {
+    const { win, fire } = boot({ session: s });
+    win.localStorage.setItem('a', '1');
+    fire('pagehide', ev);
+  };
+  leave();
+  assert.equal(boot({ session: s, id: 'com.x.other' }).win.localStorage.getItem('a'), null, 'another app on the same port');
+  leave();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 61_000 });
+  assert.equal(boot({ session: s }).win.localStorage.getItem('a'), null, 'too old');
+  t.mock.timers.reset();
+  leave({ persisted: true });
+  assert.equal(s.size(), 0, 'that page comes back as the same client');
+});
+
+test('a page whose session storage is full or not allowed still sends its writes', () => {
+  const full = { getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('full'); }, removeItem: () => {} };
+  const { win, calls, fire } = boot({ session: full });
+  win.localStorage.setItem('a', '1');
+  fire('pagehide');
+  assert.equal(calls[0].init.keepalive, true);
+});
+
 test('the event stream asks for changes after the boot revision', () => {
   const { win } = boot({ rev: 3 });
   assert.equal(win.es.url, `/__plopp/events?token=tok&since=3&client=${CLIENT}`);
@@ -333,6 +425,35 @@ test('plopp.files builds requests and decodes answers', async () => {
   p = f.read('../x');
   calls[7].resolve(res(403, '"../x" is outside the app\'s folders'));
   await assert.rejects(p, /plopp\.files\.read: "\.\.\/x" is outside/);
+});
+
+test('plopp.files.write sends a File, a Blob and an ArrayBuffer as they are, also from another frame', async () => {
+  const { win, calls } = boot();
+  const other = runInNewContext('new Uint8Array([1, 2]).buffer');
+  const data = [new File(['ab'], 'a.png', { type: 'image/png' }), new Blob(['ab']), new Uint8Array([1, 2]).buffer, other, new DataView(new ArrayBuffer(2))];
+  for (const d of data) win.plopp.files.write('a', d);
+  win.plopp.files.write('a', { size: 1, byteLength: 1 });
+  await tick();
+  data.forEach((d, i) => assert.equal(calls[i].body, d));
+  assert.equal(calls[5].body, '{"size":1,"byteLength":1}', 'any other object is JSON');
+});
+
+test('plopp.files.write refuses a file over 32 MB and names it; one of 32 MB is sent', async () => {
+  const { win, calls } = boot();
+  const MB = 1024 * 1024;
+  const tooLarge = { message: 'plopp.files.write: "photos/a.jpg" is too large to save (over 32 MB)' };
+  await assert.rejects(win.plopp.files.write('photos/a.jpg', new Uint8Array(32 * MB + 1)), tooLarge);
+  await assert.rejects(win.plopp.files.write('photos/a.jpg', 'x'.repeat(32 * MB + 1)), tooLarge);
+  await assert.rejects(win.plopp.files.write('photos/a.jpg', 'é'.repeat(17 * MB)), tooLarge, '34 MB as UTF-8');
+  for (const d of [new File([new Uint8Array(32 * MB + 1)], 'a.jpg'), new Blob([new Uint8Array(32 * MB + 1)]), new ArrayBuffer(32 * MB + 1)]) {
+    await assert.rejects(win.plopp.files.write('photos/a.jpg', d), tooLarge);
+  }
+  assert.equal(calls.length, 0, 'nothing is sent');
+  win.plopp.files.write('photos/a.jpg', new Uint8Array(32 * MB));
+  win.plopp.files.write('a.txt', 'é'.repeat(16 * MB));
+  win.plopp.files.write('empty', undefined);
+  await tick();
+  assert.deepEqual(calls.map((c) => c.url), ['/__plopp/files/write?path=photos%2Fa.jpg', '/__plopp/files/write?path=a.txt', '/__plopp/files/write?path=empty']);
 });
 
 test('later SDK parts are no-op stubs, so apps written for them do not crash', () => {

@@ -43,6 +43,27 @@
         }
       }
     },
+    "website": {
+      "description": "Makes a website app: Plopp shows this website in the app's tab, not the pages of the bundle. index.html is still required; an older Plopp shows it.",
+      "type": ["object", "null"],
+      "required": ["url"],
+      "properties": {
+        "url": {
+          "description": "The start page, https:// or http://, without a user name or password.",
+          "type": "string",
+          "pattern": "^https?://[^/?#@\\\\\\s]+([/?#][^\\\\\\s]*)?$"
+        },
+        "domains": {
+          "description": "Domains that stay in the app's tab, each with its subdomains, e.g. example.com. The host of url is always in. Links to other domains open in the default browser.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$"
+          }
+        }
+      }
+    },
     "actions": {
       "description": "Not yet used by Plopp (v1.1). Functions the app offers without a window.",
       "type": "array",

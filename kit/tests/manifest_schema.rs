@@ -83,6 +83,25 @@ fn cases() -> Vec<(bool, String)> {
         (BAD, r#"{"widgets": [{"id": "w", "size": "small", "page": "w.html"}]}"#.into()),
         (BAD, r#"{"widgets": [{"title": "W", "size": "small", "page": "w.html"}]}"#.into()),
     ];
+    // website
+    let site = |url: &str, domains: &str| format!(r#"{{"website": {{"url": {}, "domains": {domains}}}}}"#, serde_json::to_string(url).unwrap());
+    c.push((OK, r#"{"website": null}"#.into()));
+    c.push((OK, r#"{"website": {"url": "https://linear.app"}}"#.into()));
+    c.push((BAD, r#"{"website": {}}"#.into()));
+    c.push((BAD, r#"{"website": "https://linear.app"}"#.into()));
+    c.push((BAD, r#"{"website": {"url": "https://linear.app", "domains": null}}"#.into()));
+    for ok in ["https://linear.app/", "http://localhost:3000/a?b=c#d", "https://example.com?q=a@b", "http://10.0.0.5", "http://[::1]:3000/"] {
+        c.push((OK, site(ok, "[]")));
+    }
+    for bad in ["", "linear.app", "ftp://linear.app/", "javascript:alert(1)", "https://", "https://me@example.com/", "https://me:pw@example.com", "https://@linear.app/", "https://lin ear.app/", "https://linear.app\\x", "HTTPS://linear.app"] {
+        c.push((BAD, site(bad, "[]")));
+    }
+    for ok in ["linear.app", "localhost", "10.0.0.5", "a--b.c", "xn--mnchen-3ya.de"] {
+        c.push((OK, site("https://x.y", &format!("[\"{ok}\"]"))));
+    }
+    for bad in ["", "*.linear.app", "Linear.app", ".linear.app", "linear.app.", "a..b", "-a.b", "a-.b", "a_b.c", "linear.app/x", "linear.app:80", "münchen.de"] {
+        c.push((BAD, site("https://x.y", &format!("[\"{bad}\"]"))));
+    }
     // ids: lowercase reverse-domain, 2 or more parts, at most 128 characters
     for ok in ["com.example.todo", "local.todo", "app.plopp.my-tool", "a1.b2", "1.2", "a--b.c", "x.y.z.w"] {
         c.push((OK, id(ok)));

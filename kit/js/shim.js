@@ -29,14 +29,30 @@
   const OP_CHARS = 64; // counted per write for its seq, key and value framing
   const RETRY_MS = 1000;
   const source = P.app.mode === 'app' ? 'tab' : P.app.mode;
+  // A browser can send the last writes of a page only after it asked for the next one (WebKit on iOS: 0.4 s later),
+  // so the next page's data can miss them. The page leaves them here; the next page goes on as the same client,
+  // with the same numbers, and the host applies each of them once and in order.
+  const HANDOVER = '__plopp.unconfirmed';
+  const HANDOVER_MS = 60000; // a page that loads later starts without them: they were sent, or are out of date
+  const handed = (() => {
+    try {
+      const text = win.sessionStorage.getItem(HANDOVER);
+      if (!text) return null;
+      win.sessionStorage.removeItem(HANDOVER);
+      const h = JSON.parse(text);
+      return h.app === P.app.id && Date.now() - h.at < HANDOVER_MS ? h : null;
+    } catch (e) {
+      return null; // not allowed here
+    }
+  })();
   // getRandomValues, not randomUUID: it also works outside secure contexts.
-  const client = Array.from(win.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const client = handed ? handed.client : Array.from(win.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
   const enc = new TextEncoder();
   const data = new Map(Object.entries(P.snapshot));
   const queue = []; // writes the host has not confirmed, oldest first
-  const pending = new Map(); // key -> number of its writes in `queue`
+  const pending = new Map(); // key -> seq of its last write, until the event stream has shown that write
   const listeners = new Set();
-  let seq = 0;
+  let seq = handed ? handed.seq : 0;
   let inFlight = 0;
   let retry = null;
   let scheduled = false;
@@ -53,12 +69,11 @@
   };
 
   const confirm = (lastSeq) => {
-    while (queue.length && queue[0].seq <= lastSeq) {
-      const { key } = queue.shift();
-      const n = pending.get(key) - 1;
-      if (n) pending.set(key, n);
-      else pending.delete(key);
-    }
+    while (queue.length && queue[0].seq <= lastSeq) queue.shift();
+  };
+  const settle = (lastSeq) => {
+    confirm(lastSeq);
+    for (const [key, s] of pending) if (s <= lastSeq) pending.delete(key);
   };
 
   // Every request carries the oldest unconfirmed writes. The host applies only seq numbers it has not
@@ -83,7 +98,11 @@
       })
       .then((r) => {
         if (r.status >= 500) throw new Error(`status ${r.status}`);
-        if (!r.ok) console.error(`Plopp: the host refused a storage write (${r.status})`);
+        if (!r.ok) {
+          console.error(`Plopp: the host refused a storage write (${r.status})`);
+          // The event stream never shows these writes.
+          for (const op of ops) if (pending.get(op.key) === op.seq) pending.delete(op.key);
+        }
         confirm(ops[ops.length - 1].seq);
       })
       .catch(() => {
@@ -113,7 +132,7 @@
 
   const write = (key, value) => {
     queue.push({ seq: ++seq, key, value });
-    pending.set(key, (pending.get(key) || 0) + 1);
+    pending.set(key, seq);
     if (!scheduled) {
       scheduled = true;
       queueMicrotask(() => {
@@ -184,10 +203,9 @@
     },
   });
 
-  // Changes from other frames, widgets, actions or the CLI. A key with an unconfirmed local write keeps
-  // its local value: that write has not reached the host yet, so the host's order decides only after it
-  // is confirmed. The event stream is in rev order, so our own echo always arrives before any later write
-  // by another client; confirming on the echo makes "pending" mean "not yet applied by the host".
+  // Changes from other frames, widgets, actions or the CLI. A key with a write of ours that the event stream has
+  // not shown yet keeps its local value: the stream is in rev order, so what it shows before that write is older.
+  // The answer to the request does not settle a write: it can come before an older event (two connections).
   const apply = (ops, from) => {
     const keys = [];
     for (const { key, value } of ops) {
@@ -208,22 +226,42 @@
     apply(ops, 'host');
   };
 
-  const events = new win.EventSource(`/__plopp/events?token=${encodeURIComponent(P.token)}&since=${P.rev}&client=${client}`);
+  if (handed) {
+    for (const op of handed.ops) {
+      if (op.value === null) data.delete(op.key);
+      else data.set(op.key, op.value);
+      queue.push(op);
+      pending.set(op.key, op.seq);
+    }
+    queueMicrotask(pump);
+  }
+
+  // `since` beyond every revision: after a handover the stream starts with a snapshot, which says what the host has.
+  const events = new win.EventSource(`/__plopp/events?token=${encodeURIComponent(P.token)}&since=${handed ? Number.MAX_SAFE_INTEGER : P.rev}&client=${client}`);
   events.addEventListener('change', (m) => {
     const c = JSON.parse(m.data);
-    if (c.client === client) confirm(c.seq);
+    if (c.client === client) settle(c.seq);
     else apply(c.ops, c.source);
   });
   // A snapshot can replace our own echo (a new connection, or a stream that fell behind); its `seq`
   // tells which of our writes it already contains.
   events.addEventListener('snapshot', (m) => {
     const s = JSON.parse(m.data);
-    confirm(s.seq);
+    settle(s.seq);
     replace(s.data);
   });
 
-  win.addEventListener('pagehide', () => {
-    if (queue.length) send(true);
+  win.addEventListener('pagehide', (e) => {
+    if (!queue.length) return;
+    // A page that the browser keeps (`persisted`) can come back, as this client: it hands nothing on.
+    if (!e.persisted) {
+      try {
+        win.sessionStorage.setItem(HANDOVER, JSON.stringify({ app: P.app.id, at: Date.now(), client, seq, ops: queue }));
+      } catch (err) {
+        // full or not allowed: the request below still carries the writes
+      }
+    }
+    send(true);
   });
   // Plopp's window asks before it removes the frame (closing a tab):
   // { plopp: 'flush', id } -> { plopp: 'flushed', id, ok }.
@@ -237,6 +275,8 @@
     if (!r.ok) throw new Error(`plopp.files.${op}: ${(await r.text()) || r.status}`);
     return r;
   };
+  // Sent as they are, also when they come from another frame of the app (there `instanceof` is false).
+  const isBytes = (d) => ArrayBuffer.isView(d) || ['Blob', 'File', 'ArrayBuffer'].includes(Object.prototype.toString.call(d).slice(8, -1));
   const at = (path) => `path=${encodeURIComponent(path)}`;
   const files = {
     list: async (path = '') => (await call('GET', 'list', at(path))).json(),
@@ -246,7 +286,11 @@
       return as === 'json' ? r.json() : r.text();
     },
     write: async (path, d) => {
-      await call('PUT', 'write', at(path), typeof d === 'string' || ArrayBuffer.isView(d) ? d : JSON.stringify(d));
+      const body = typeof d === 'string' || isBytes(d) ? d : JSON.stringify(d);
+      // Checked here: the server refuses such a request with a text about the request, not about the file.
+      const bytes = typeof body !== 'string' ? (body?.byteLength ?? body?.size ?? 0) : body.length * 3 <= MAX_BODY_BYTES ? 0 : enc.encode(body).length;
+      if (bytes > MAX_BODY_BYTES) throw new Error(`plopp.files.write: "${path}" is too large to save (over 32 MB)`);
+      await call('PUT', 'write', at(path), body);
     },
     remove: async (path) => {
       await call('POST', 'remove', at(path));

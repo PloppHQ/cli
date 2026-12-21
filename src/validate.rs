@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 /// The keys of `plopp.json`. Any other key is a warning: most often a typo.
-const KEYS: [&str; 9] = ["$schema", "id", "name", "description", "version", "icon", "actions", "widgets", "folders"];
+const KEYS: [&str; 10] = ["$schema", "id", "name", "description", "version", "icon", "actions", "widgets", "folders", "website"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Finding {
@@ -94,7 +94,8 @@ pub fn validate(bundle: &Path) -> Report {
         }
     }
     let index = fs::read_to_string(bundle.join("index.html")).unwrap_or_default();
-    if !index.contains("window.plopp") {
+    // The pages of a website app are only for a Plopp that cannot show websites: they use no SDK.
+    if meta.website.is_none() && !index.contains("window.plopp") {
         r.warn("no_guard", Some("index.html"), "index.html has no guard for a browser without Plopp (if (!window.plopp) …); see the template of plopp new".into());
     }
     r.app = Some(meta);
@@ -320,6 +321,16 @@ mod tests {
         let r = validate(&b);
         assert_eq!(codes(&r.errors), ["missing_file"], "{:?}", r.errors);
         assert!(r.errors[0].message.contains("missing.js"));
+    }
+
+    #[test]
+    fn a_website_app_needs_no_guard_and_a_bad_address_is_an_error() {
+        let t = tempfile::tempdir().unwrap();
+        let b = bundle(t.path(), &[("index.html", "<title>Linear</title>"), ("plopp.json", r#"{"id":"web.linear-app","website":{"url":"https://linear.app/","domains":["linear.app"]}}"#)]);
+        let r = validate(&b);
+        assert!(r.ok() && r.warnings.is_empty(), "{r:?}");
+        let b = bundle(t.path(), &[("plopp.json", r#"{"id":"web.linear-app","website":{"url":"https://linear.app/","domains":["*.linear.app"]}}"#)]);
+        assert_eq!(codes(&validate(&b).errors), ["bad_manifest"]);
     }
 
     #[test]

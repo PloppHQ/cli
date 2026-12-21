@@ -1,3 +1,4 @@
+use crate::site::WebsiteDecl;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -47,6 +48,8 @@ pub struct AppMeta {
     pub actions: Vec<ActionDecl>,
     pub widgets: Vec<WidgetDecl>,
     pub folders: Vec<FolderDecl>,
+    /// Set for a website app: Plopp shows this website, not the bundle's pages.
+    pub website: Option<WebsiteDecl>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -76,6 +79,7 @@ struct RawManifest {
     widgets: Vec<WidgetDecl>,
     #[serde(default)]
     folders: Vec<FolderDecl>,
+    website: Option<WebsiteDecl>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -223,6 +227,9 @@ pub fn read_bundle(dir: &Path) -> Result<AppMeta, BundleError> {
         Some(id) => return Err(BundleError::BadId(id)),
         None => format!("local.{}", slug(&stem)),
     };
+    if let Some(website) = &raw.website {
+        website.check().map_err(BundleError::BadManifest)?;
+    }
     let nonblank = |s: Option<String>| s.filter(|v| !v.trim().is_empty());
     Ok(AppMeta {
         id,
@@ -233,6 +240,7 @@ pub fn read_bundle(dir: &Path) -> Result<AppMeta, BundleError> {
         actions: raw.actions,
         widgets: raw.widgets,
         folders: raw.folders,
+        website: raw.website,
     })
 }
 
@@ -316,6 +324,15 @@ mod tests {
     }
 
     #[test]
+    fn a_website_is_read_and_checked() {
+        let t = tempfile::tempdir().unwrap();
+        let b = bundle(t.path(), "Linear.plppx", "x", Some(r#"{"website": {"url": "https://linear.app/", "domains": ["linear.app"]}}"#));
+        assert_eq!(read_bundle(&b).unwrap().website, Some(WebsiteDecl { url: "https://linear.app/".into(), domains: vec!["linear.app".into()] }));
+        let bad = bundle(t.path(), "Bad.plppx", "x", Some(r#"{"website": {"url": "file:///etc/passwd"}}"#));
+        assert!(matches!(read_bundle(&bad), Err(BundleError::BadManifest(m)) if m.contains("website url")));
+    }
+
+    #[test]
     fn fallbacks_without_manifest() {
         let t = tempfile::tempdir().unwrap();
         let b = bundle(t.path(), "Mein Tool.plppx", r#"<head><title>Notes</title><meta name="description" content="Short"><link rel="icon" href="f.png"></head>"#, None);
@@ -325,6 +342,7 @@ mod tests {
         assert_eq!(m.description, "Short");
         assert_eq!(m.icon.as_deref(), Some("f.png"));
         assert_eq!(m.version, None);
+        assert_eq!(m.website, None);
     }
 
     #[test]
